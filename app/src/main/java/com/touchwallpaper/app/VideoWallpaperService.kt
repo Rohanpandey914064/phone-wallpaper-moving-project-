@@ -1,20 +1,20 @@
 package com.touchwallpaper.app
 
-import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.Paint
+import android.app.WallpaperManager
 import android.media.MediaPlayer
+import android.os.Bundle
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.ViewConfiguration
+import java.io.FileInputStream
 import kotlin.math.hypot
 
 /**
- * Live wallpaper service that displays the static wallpaper by default,
- * plays the user's video on a two-finger tap, and automatically
- * returns to the static wallpaper when playback finishes.
+ * Live wallpaper service backed by [WallpaperGLRenderer].
+ * Displays the static wallpaper by default, plays the user's video when triggered,
+ * and automatically returns to the static wallpaper once playback completes.
  */
 class VideoWallpaperService : WallpaperService() {
 
@@ -22,17 +22,15 @@ class VideoWallpaperService : WallpaperService() {
 
     private inner class VideoWallpaperEngine : Engine() {
 
-        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private var renderer: WallpaperGLRenderer? = null
         private var mediaPlayer: MediaPlayer? = null
-        private var isPlayingVideo = false
-        private var surfaceWidth = 0
-        private var surfaceHeight = 0
-        private var staticBitmap: Bitmap? = null
-        private var loadedStaticTimestamp = -1L
+        @Volatile private var isPlayingVideo = false
 
         private val touchSlop by lazy {
             ViewConfiguration.get(applicationContext).scaledTouchSlop.toFloat()
         }
+
+        // Two-finger tap tracking
         private var twoFingerCandidate = false
         private var twoFingerDownTime = 0L
         private var pointer0Id = MotionEvent.INVALID_POINTER_ID
@@ -42,6 +40,12 @@ class VideoWallpaperService : WallpaperService() {
         private var pointer1StartX = 0f
         private var pointer1StartY = 0f
 
+        // Single-finger multi-tap tracking (for Double-Tap / Triple-Tap modes)
+        private var singleTapMoved = false
+        private var tapCount = 0
+        private var lastTapUpTime = 0L
+        private var lastRecordedTapTime = 0L
+
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
             setTouchEventsEnabled(true)
@@ -50,9 +54,14 @@ class VideoWallpaperService : WallpaperService() {
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
             val frame = holder.surfaceFrame
-            surfaceWidth = frame.width()
-            surfaceHeight = frame.height()
-            drawStaticWallpaper()
+            val w = frame.width().coerceAtLeast(1)
+            val h = frame.height().coerceAtLeast(1)
+            renderer?.stop()
+            renderer = WallpaperGLRenderer(applicationContext, holder).also { gl ->
+                gl.start(w, h) {
+                    // SurfaceTexture is ready; nothing to play until user triggers.
+                }
+            }
         }
 
         override fun onSurfaceChanged(
@@ -62,30 +71,51 @@ class VideoWallpaperService : WallpaperService() {
             height: Int
         ) {
             super.onSurfaceChanged(holder, format, width, height)
-            surfaceWidth = width
-            surfaceHeight = height
-            if (!isPlayingVideo) {
-                reloadStaticBitmapIfNeeded(force = true)
-                drawStaticWallpaper()
-            }
+            renderer?.resize(width, height)
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
             if (visible) {
                 if (!isPlayingVideo) {
-                    reloadStaticBitmapIfNeeded(force = false)
-                    drawStaticWallpaper()
+                    renderer?.requestStaticRefresh()
                 }
             } else {
-                // Stop video when leaving home screen or locking phone to save battery.
-                stopVideoPlayback(drawStatic = false)
+                stopVideoPlayback()
             }
         }
 
         override fun onTouchEvent(event: MotionEvent) {
-            handleTwoFingerTap(event)
+            when (WallpaperStorage.getTriggerMode(applicationContext)) {
+                WallpaperStorage.TRIGGER_TWO_FINGER -> handleTwoFingerTap(event)
+                WallpaperStorage.TRIGGER_TRIPLE_TAP -> handleMultiTapMotion(event, requiredTaps = 3)
+                WallpaperStorage.TRIGGER_DOUBLE_TAP -> handleMultiTapMotion(event, requiredTaps = 2)
+            }
             super.onTouchEvent(event)
+        }
+
+        override fun onCommand(
+            action: String?,
+            x: Int,
+            y: Int,
+            z: Int,
+            extras: Bundle?,
+            resultRequested: Boolean
+        ): Bundle? {
+            if (action == WallpaperManager.COMMAND_TAP) {
+                when (WallpaperStorage.getTriggerMode(applicationContext)) {
+                    WallpaperStorage.TRIGGER_TRIPLE_TAP -> registerSingleTap(requiredTaps = 3)
+                    WallpaperStorage.TRIGGER_DOUBLE_TAP -> registerSingleTap(requiredTaps = 2)
+                }
+            }
+            return super.onCommand(action, x, y, z, extras, resultRequested)
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            stopVideoPlayback()
+            renderer?.stop()
+            renderer = null
+            super.onSurfaceDestroyed(holder)
         }
 
         private fun handleTwoFingerTap(event: MotionEvent) {
@@ -139,6 +169,44 @@ class VideoWallpaperService : WallpaperService() {
             }
         }
 
+        private fun handleMultiTapMotion(event: MotionEvent, requiredTaps: Int) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    singleTapMoved = false
+                    pointer0Id = event.getPointerId(0)
+                    pointer0StartX = event.getX(0)
+                    pointer0StartY = event.getY(0)
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (movedBeyondSlop(event, pointer0Id, pointer0StartX, pointer0StartY)) {
+                        singleTapMoved = true
+                    }
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    if (!singleTapMoved) {
+                        registerSingleTap(requiredTaps)
+                    }
+                }
+            }
+        }
+
+        private fun registerSingleTap(requiredTaps: Int) {
+            val now = SystemClock.uptimeMillis()
+            // Deduplicate if launcher sends both onTouchEvent and COMMAND_TAP for the same tap.
+            if (now - lastRecordedTapTime < TAP_DEDUPE_MS) return
+            lastRecordedTapTime = now
+
+            tapCount = if (now - lastTapUpTime <= MULTI_TAP_TIMEOUT_MS) tapCount + 1 else 1
+            lastTapUpTime = now
+
+            if (tapCount >= requiredTaps) {
+                tapCount = 0
+                startVideoPlayback()
+            }
+        }
+
         private fun movedBeyondSlop(
             event: MotionEvent,
             pointerId: Int,
@@ -151,18 +219,14 @@ class VideoWallpaperService : WallpaperService() {
             return hypot(event.getX(idx) - startX, event.getY(idx) - startY) > touchSlop
         }
 
-        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
-            stopVideoPlayback(drawStatic = false)
-            releaseStaticBitmap()
-            super.onSurfaceDestroyed(holder)
-        }
-
         private fun startVideoPlayback() {
             if (isPlayingVideo) return
+            val gl = renderer ?: return
+            val videoSurface = gl.getVideoSurface() ?: return
+            if (!videoSurface.isValid) return
+
             val videoFile = WallpaperStorage.getVideoFile(applicationContext)
             if (!videoFile.exists() || videoFile.length() == 0L) return
-            val surface = surfaceHolder.surface
-            if (surface == null || !surface.isValid) return
 
             releaseMediaPlayer()
             isPlayingVideo = true
@@ -170,38 +234,40 @@ class VideoWallpaperService : WallpaperService() {
             val player = MediaPlayer()
             mediaPlayer = player
             try {
-                player.setSurface(surface)
-                player.setDataSource(videoFile.absolutePath)
-                player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
+                player.setSurface(videoSurface)
+                FileInputStream(videoFile).use { fis ->
+                    player.setDataSource(fis.fd)
+                }
                 player.setVolume(0f, 0f)
                 player.isLooping = false
+                player.setOnVideoSizeChangedListener { _, width, height ->
+                    gl.setVideoSize(width, height)
+                }
                 player.setOnPreparedListener { mp ->
                     if (isPlayingVideo) {
+                        gl.setVideoMode(true)
                         mp.start()
                     } else {
                         releaseMediaPlayer()
                     }
                 }
                 player.setOnCompletionListener {
-                    stopVideoPlayback(drawStatic = true)
+                    stopVideoPlayback()
                 }
                 player.setOnErrorListener { _, _, _ ->
-                    stopVideoPlayback(drawStatic = true)
+                    stopVideoPlayback()
                     true
                 }
                 player.prepareAsync()
             } catch (_: Exception) {
-                stopVideoPlayback(drawStatic = true)
+                stopVideoPlayback()
             }
         }
 
-        private fun stopVideoPlayback(drawStatic: Boolean) {
+        private fun stopVideoPlayback() {
             isPlayingVideo = false
+            renderer?.setVideoMode(false)
             releaseMediaPlayer()
-            if (drawStatic) {
-                reloadStaticBitmapIfNeeded(force = false)
-                drawStaticWallpaper()
-            }
         }
 
         private fun releaseMediaPlayer() {
@@ -214,64 +280,16 @@ class VideoWallpaperService : WallpaperService() {
             } catch (_: Exception) {
             }
             try {
-                // Detach surface before release so lockCanvas() can reclaim the BufferQueue.
                 player.setSurface(null)
                 player.release()
             } catch (_: Exception) {
             }
         }
-
-        private fun reloadStaticBitmapIfNeeded(force: Boolean) {
-            if (surfaceWidth <= 0 || surfaceHeight <= 0) return
-            val file = WallpaperStorage.getStaticImageFile(applicationContext)
-            val timestamp = if (file.exists()) file.lastModified() else -1L
-            if (!force && timestamp == loadedStaticTimestamp && staticBitmap != null) return
-
-            releaseStaticBitmap()
-            staticBitmap = WallpaperStorage.loadStaticBitmap(
-                applicationContext,
-                surfaceWidth,
-                surfaceHeight
-            )
-            loadedStaticTimestamp = timestamp
-        }
-
-        private fun releaseStaticBitmap() {
-            staticBitmap?.recycle()
-            staticBitmap = null
-            loadedStaticTimestamp = -1L
-        }
-
-        private fun drawStaticWallpaper() {
-            val holder = surfaceHolder
-            val surface = holder.surface
-            if (surface == null || !surface.isValid) return
-
-            reloadStaticBitmapIfNeeded(force = false)
-            var canvas = null as android.graphics.Canvas?
-            try {
-                canvas = holder.lockCanvas()
-                if (canvas != null) {
-                    canvas.drawColor(Color.parseColor("#0E1117"))
-                    staticBitmap?.let { bmp ->
-                        if (!bmp.isRecycled) {
-                            WallpaperStorage.drawCenterCrop(canvas, bmp, bitmapPaint)
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-            } finally {
-                if (canvas != null) {
-                    try {
-                        holder.unlockCanvasAndPost(canvas)
-                    } catch (_: Exception) {
-                    }
-                }
-            }
-        }
     }
 
     companion object {
-        private const val TWO_FINGER_TAP_TIMEOUT_MS = 400L
+        private const val TWO_FINGER_TAP_TIMEOUT_MS = 450L
+        private const val MULTI_TAP_TIMEOUT_MS = 450L
+        private const val TAP_DEDUPE_MS = 70L
     }
 }

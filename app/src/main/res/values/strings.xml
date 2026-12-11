@@ -4,7 +4,11 @@
     <string name="select_video">Select Video</string>
     <string name="select_static_wallpaper">Select Static Photo (Optional)</string>
     <string name="set_as_wallpaper">Set as Wallpaper</string>
-    <string name="usage_hint">Tap with two fingers on your home screen to play the video. Your normal wallpaper stays visible otherwise and returns automatically when finished.</string>
+    <string name="trigger_label">Play video gesture:</string>
+    <string name="trigger_two_finger">2-Finger Tap</string>
+    <string name="trigger_triple_tap">Triple Tap</string>
+    <string name="trigger_double_tap">Double Tap</string>
+    <string name="usage_hint">Use the selected gesture on an empty home screen area to play your video. If your launcher blocks 2-finger taps, switch to Triple Tap.</string>
     <string name="status_no_video">No video selected yet.</string>
     <string name="status_video_only">Video ready. Using video first frame as static wallpaper.</string>
     <string name="status_ready">Video and static wallpaper ready.</string>

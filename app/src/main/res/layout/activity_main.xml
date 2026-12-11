@@ -58,9 +58,52 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
+        android:text="@string/trigger_label"
+        android:textColor="#9FB0C3"
+        android:textSize="13sp" />
+
+    <RadioGroup
+        android:id="@+id/triggerRadioGroup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/radioTwoFinger"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/trigger_two_finger"
+            android:textColor="#D0DCE8"
+            android:textSize="12sp" />
+
+        <RadioButton
+            android:id="@+id/radioTripleTap"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/trigger_triple_tap"
+            android:textColor="#D0DCE8"
+            android:textSize="12sp" />
+
+        <RadioButton
+            android:id="@+id/radioDoubleTap"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/trigger_double_tap"
+            android:textColor="#D0DCE8"
+            android:textSize="12sp" />
+    </RadioGroup>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
         android:gravity="center"
         android:text="@string/usage_hint"
         android:textColor="#7C8D9E"
-        android:textSize="13sp" />
+        android:textSize="12sp" />
 
 </LinearLayout>

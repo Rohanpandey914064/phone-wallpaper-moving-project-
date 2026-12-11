@@ -19,6 +19,23 @@ import java.io.FileOutputStream
 object WallpaperStorage {
     private const val VIDEO_FILE_NAME = "wallpaper_video.mp4"
     private const val STATIC_IMAGE_FILE_NAME = "static_wallpaper.jpg"
+    private const val PREFS_NAME = "touch_wallpaper_prefs"
+    private const val KEY_TRIGGER_MODE = "trigger_mode"
+
+    const val TRIGGER_TWO_FINGER = "two_finger"
+    const val TRIGGER_TRIPLE_TAP = "triple_tap"
+    const val TRIGGER_DOUBLE_TAP = "double_tap"
+
+    fun getTriggerMode(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_TRIGGER_MODE, TRIGGER_TWO_FINGER) ?: TRIGGER_TWO_FINGER
+
+    fun setTriggerMode(context: Context, mode: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_TRIGGER_MODE, mode)
+            .apply()
+    }
 
     fun getVideoFile(context: Context): File =
         File(context.filesDir, VIDEO_FILE_NAME)
@@ -92,34 +109,35 @@ object WallpaperStorage {
      * @throws SecurityException if storage/media read permission has not been granted.
      */
     fun captureSystemWallpaper(context: Context): Boolean {
-        val wm = WallpaperManager.getInstance(context)
-        if (wm.wallpaperInfo != null) {
-            // A live wallpaper is already active; do not overwrite the saved static image.
-            return false
-        }
-        val drawable = wm.drawable ?: return false
-        val bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            drawable.bitmap
-        } else {
-            val w = drawable.intrinsicWidth.coerceAtLeast(1)
-            val h = drawable.intrinsicHeight.coerceAtLeast(1)
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            drawable.setBounds(0, 0, w, h)
-            drawable.draw(canvas)
-            bmp
-        }
-
-        val target = getStaticImageFile(context)
-        val temp = File(context.filesDir, "$STATIC_IMAGE_FILE_NAME.tmp")
         return try {
+            val wm = WallpaperManager.getInstance(context)
+            if (wm.wallpaperInfo != null) {
+                // A live wallpaper is already active; do not overwrite the saved static image.
+                return false
+            }
+            val drawable = wm.drawable ?: return false
+            val bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                drawable.bitmap
+            } else {
+                val w = drawable.intrinsicWidth.coerceAtLeast(1)
+                val h = drawable.intrinsicHeight.coerceAtLeast(1)
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                drawable.setBounds(0, 0, w, h)
+                drawable.draw(canvas)
+                bmp
+            }
+
+            val target = getStaticImageFile(context)
+            val temp = File(context.filesDir, "$STATIC_IMAGE_FILE_NAME.tmp")
             FileOutputStream(temp).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
             }
             if (target.exists()) target.delete()
             temp.renameTo(target)
+        } catch (se: SecurityException) {
+            throw se
         } catch (_: Exception) {
-            temp.delete()
             false
         }
     }

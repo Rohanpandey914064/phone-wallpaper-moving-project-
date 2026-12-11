@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.ProgressBar
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var selectVideoButton: MaterialButton
     private lateinit var selectStaticButton: MaterialButton
     private lateinit var applyWallpaperButton: MaterialButton
+    private lateinit var triggerRadioGroup: RadioGroup
 
     private var hasCustomStaticPhoto = false
 
@@ -88,6 +90,21 @@ class MainActivity : AppCompatActivity() {
         selectVideoButton = findViewById(R.id.selectVideoButton)
         selectStaticButton = findViewById(R.id.selectStaticButton)
         applyWallpaperButton = findViewById(R.id.applyWallpaperButton)
+        triggerRadioGroup = findViewById(R.id.triggerRadioGroup)
+
+        when (WallpaperStorage.getTriggerMode(this)) {
+            WallpaperStorage.TRIGGER_TRIPLE_TAP -> triggerRadioGroup.check(R.id.radioTripleTap)
+            WallpaperStorage.TRIGGER_DOUBLE_TAP -> triggerRadioGroup.check(R.id.radioDoubleTap)
+            else -> triggerRadioGroup.check(R.id.radioTwoFinger)
+        }
+        triggerRadioGroup.setOnCheckedChangeListener { _, checkedId ->
+            val mode = when (checkedId) {
+                R.id.radioTripleTap -> WallpaperStorage.TRIGGER_TRIPLE_TAP
+                R.id.radioDoubleTap -> WallpaperStorage.TRIGGER_DOUBLE_TAP
+                else -> WallpaperStorage.TRIGGER_TWO_FINGER
+            }
+            WallpaperStorage.setTriggerMode(this, mode)
+        }
 
         selectVideoButton.setOnClickListener {
             pickVideoLauncher.launch("video/*")
