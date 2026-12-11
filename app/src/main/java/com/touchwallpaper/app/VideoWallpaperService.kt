@@ -4,14 +4,16 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.media.MediaPlayer
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
-import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.SurfaceHolder
+import android.view.ViewConfiguration
+import kotlin.math.hypot
 
 /**
  * Live wallpaper service that displays the static wallpaper by default,
- * plays the user's video on double-tap or long-press, and automatically
+ * plays the user's video on a two-finger tap, and automatically
  * returns to the static wallpaper when playback finishes.
  */
 class VideoWallpaperService : WallpaperService() {
@@ -28,19 +30,17 @@ class VideoWallpaperService : WallpaperService() {
         private var staticBitmap: Bitmap? = null
         private var loadedStaticTimestamp = -1L
 
-        private val gestureDetector = GestureDetector(
-            applicationContext,
-            object : GestureDetector.SimpleOnGestureListener() {
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    startVideoPlayback()
-                    return true
-                }
-
-                override fun onLongPress(e: MotionEvent) {
-                    startVideoPlayback()
-                }
-            }
-        )
+        private val touchSlop by lazy {
+            ViewConfiguration.get(applicationContext).scaledTouchSlop.toFloat()
+        }
+        private var twoFingerCandidate = false
+        private var twoFingerDownTime = 0L
+        private var pointer0Id = MotionEvent.INVALID_POINTER_ID
+        private var pointer1Id = MotionEvent.INVALID_POINTER_ID
+        private var pointer0StartX = 0f
+        private var pointer0StartY = 0f
+        private var pointer1StartX = 0f
+        private var pointer1StartY = 0f
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -84,8 +84,71 @@ class VideoWallpaperService : WallpaperService() {
         }
 
         override fun onTouchEvent(event: MotionEvent) {
-            gestureDetector.onTouchEvent(event)
+            handleTwoFingerTap(event)
             super.onTouchEvent(event)
+        }
+
+        private fun handleTwoFingerTap(event: MotionEvent) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    twoFingerCandidate = false
+                    pointer0Id = event.getPointerId(0)
+                    pointer0StartX = event.getX(0)
+                    pointer0StartY = event.getY(0)
+                    pointer1Id = MotionEvent.INVALID_POINTER_ID
+                }
+
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (event.pointerCount == 2) {
+                        val idx = event.actionIndex
+                        pointer1Id = event.getPointerId(idx)
+                        pointer1StartX = event.getX(idx)
+                        pointer1StartY = event.getY(idx)
+                        twoFingerCandidate = true
+                        twoFingerDownTime = SystemClock.uptimeMillis()
+                    } else {
+                        twoFingerCandidate = false
+                    }
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (twoFingerCandidate) {
+                        if (movedBeyondSlop(event, pointer0Id, pointer0StartX, pointer0StartY) ||
+                            movedBeyondSlop(event, pointer1Id, pointer1StartX, pointer1StartY)
+                        ) {
+                            twoFingerCandidate = false
+                        }
+                    }
+                }
+
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (twoFingerCandidate &&
+                        event.pointerCount == 2 &&
+                        SystemClock.uptimeMillis() - twoFingerDownTime <= TWO_FINGER_TAP_TIMEOUT_MS
+                    ) {
+                        twoFingerCandidate = false
+                        startVideoPlayback()
+                    }
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    twoFingerCandidate = false
+                    pointer0Id = MotionEvent.INVALID_POINTER_ID
+                    pointer1Id = MotionEvent.INVALID_POINTER_ID
+                }
+            }
+        }
+
+        private fun movedBeyondSlop(
+            event: MotionEvent,
+            pointerId: Int,
+            startX: Float,
+            startY: Float
+        ): Boolean {
+            if (pointerId == MotionEvent.INVALID_POINTER_ID) return false
+            val idx = event.findPointerIndex(pointerId)
+            if (idx < 0) return false
+            return hypot(event.getX(idx) - startX, event.getY(idx) - startY) > touchSlop
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
@@ -206,5 +269,9 @@ class VideoWallpaperService : WallpaperService() {
                 }
             }
         }
+    }
+
+    companion object {
+        private const val TWO_FINGER_TAP_TIMEOUT_MS = 400L
     }
 }

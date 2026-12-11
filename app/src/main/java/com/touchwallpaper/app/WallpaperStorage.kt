@@ -1,11 +1,13 @@
 package com.touchwallpaper.app
 
+import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import java.io.File
@@ -75,6 +77,45 @@ object WallpaperStorage {
                 }
             } ?: return false
 
+            if (target.exists()) target.delete()
+            temp.renameTo(target)
+        } catch (_: Exception) {
+            temp.delete()
+            false
+        }
+    }
+
+    /**
+     * Captures the phone's current static system wallpaper into internal storage
+     * so it remains visible when the live wallpaper is idle.
+     *
+     * @throws SecurityException if storage/media read permission has not been granted.
+     */
+    fun captureSystemWallpaper(context: Context): Boolean {
+        val wm = WallpaperManager.getInstance(context)
+        if (wm.wallpaperInfo != null) {
+            // A live wallpaper is already active; do not overwrite the saved static image.
+            return false
+        }
+        val drawable = wm.drawable ?: return false
+        val bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            drawable.bitmap
+        } else {
+            val w = drawable.intrinsicWidth.coerceAtLeast(1)
+            val h = drawable.intrinsicHeight.coerceAtLeast(1)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, w, h)
+            drawable.draw(canvas)
+            bmp
+        }
+
+        val target = getStaticImageFile(context)
+        val temp = File(context.filesDir, "$STATIC_IMAGE_FILE_NAME.tmp")
+        return try {
+            FileOutputStream(temp).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            }
             if (target.exists()) target.delete()
             temp.renameTo(target)
         } catch (_: Exception) {

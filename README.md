@@ -1,8 +1,8 @@
 # Touch Video Wallpaper
 
 Minimal Android live wallpaper app:
-- Shows your static wallpaper by default (zero video playback when idle).
-- **Double-tap** or **long-press** on your home screen to play your selected video.
+- Shows your existing/static wallpaper by default (zero video playback when idle).
+- **Two-finger tap** on your home screen to play your selected video.
 - Automatically returns to the static wallpaper as soon as the video finishes.
 
 ## Build APK

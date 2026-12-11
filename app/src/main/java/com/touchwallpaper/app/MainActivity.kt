@@ -1,8 +1,11 @@
 package com.touchwallpaper.app
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.ProgressBar
@@ -10,6 +13,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import java.util.concurrent.Executors
 
@@ -25,7 +29,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var selectStaticButton: MaterialButton
     private lateinit var applyWallpaperButton: MaterialButton
 
+    private var hasCustomStaticPhoto = false
+
     private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private val requestWallpaperPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                captureSystemWallpaperAsync { openLiveWallpaperPicker() }
+            } else {
+                openLiveWallpaperPicker()
+            }
+        }
 
     private val pickVideoLauncher =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -54,6 +69,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     setBusy(false, null)
                     if (ok) {
+                        hasCustomStaticPhoto = true
                         Toast.makeText(this, R.string.static_saved, Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(this, R.string.save_failed, Toast.LENGTH_SHORT).show()
@@ -86,10 +102,51 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.pick_video_first, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            openLiveWallpaperPicker()
+            if (!hasCustomStaticPhoto) {
+                ensureSystemWallpaperCapturedThenApply()
+            } else {
+                openLiveWallpaperPicker()
+            }
+        }
+
+        if (hasReadImagesPermission()) {
+            captureSystemWallpaperAsync(onDone = null)
         }
 
         refreshStatus()
+    }
+
+    private fun readImagesPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    private fun hasReadImagesPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, readImagesPermission()) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun ensureSystemWallpaperCapturedThenApply() {
+        if (hasReadImagesPermission()) {
+            captureSystemWallpaperAsync { openLiveWallpaperPicker() }
+        } else {
+            requestWallpaperPermissionLauncher.launch(readImagesPermission())
+        }
+    }
+
+    private fun captureSystemWallpaperAsync(onDone: (() -> Unit)?) {
+        ioExecutor.execute {
+            try {
+                WallpaperStorage.captureSystemWallpaper(this)
+            } catch (_: SecurityException) {
+                // Handled by permission prompt when user taps Set as Wallpaper.
+            }
+            runOnUiThread {
+                refreshStatus()
+                onDone?.invoke()
+            }
+        }
     }
 
     override fun onDestroy() {
