@@ -27,7 +27,7 @@ class WallpaperGLRenderer(
     private val context: Context,
     private val surfaceHolder: SurfaceHolder
 ) {
-    private val lock = Object()
+    private val lock = java.lang.Object()
     private var renderThread: Thread? = null
     @Volatile private var running = false
     @Volatile private var renderRequested = false
