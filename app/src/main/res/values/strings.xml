@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Touch Video Wallpaper</string>
+    <string name="wallpaper_description">Shows your static wallpaper and plays your video on double-tap or long-press.</string>
+    <string name="select_video">Select Video</string>
+    <string name="select_static_wallpaper">Select Static Photo (Optional)</string>
+    <string name="set_as_wallpaper">Set as Wallpaper</string>
+    <string name="usage_hint">Double-tap or long-press your home screen to play the video. It returns to your static wallpaper automatically when finished.</string>
+    <string name="status_no_video">No video selected yet.</string>
+    <string name="status_video_only">Video ready. Using video first frame as static wallpaper.</string>
+    <string name="status_ready">Video and static wallpaper ready.</string>
+    <string name="saving_video">Saving video…</string>
+    <string name="saving_static">Saving static photo…</string>
+    <string name="video_saved">Video saved</string>
+    <string name="static_saved">Static wallpaper saved</string>
+    <string name="save_failed">Could not load selected file</string>
+    <string name="pick_video_first">Please select a video first</string>
+    <string name="picker_unavailable">Open system Wallpaper settings to select Touch Video Wallpaper</string>
+</resources>
