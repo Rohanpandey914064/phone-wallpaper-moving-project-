@@ -12,11 +12,13 @@ import android.view.SurfaceHolder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.concurrent.locks.ReentrantLock
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLContext
 import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.egl.EGLSurface
+import kotlin.concurrent.withLock
 
 /**
  * On-demand OpenGL ES 2.0 renderer for [VideoWallpaperService].
@@ -27,7 +29,8 @@ class WallpaperGLRenderer(
     private val context: Context,
     private val surfaceHolder: SurfaceHolder
 ) {
-    private val lock = java.lang.Object()
+    private val lock = ReentrantLock()
+    private val wakeCondition = lock.newCondition()
     private var renderThread: Thread? = null
     @Volatile private var running = false
     @Volatile private var renderRequested = false
@@ -71,7 +74,7 @@ class WallpaperGLRenderer(
         }
 
     fun start(width: Int, height: Int, onSurfaceReady: (Surface) -> Unit) {
-        synchronized(lock) {
+        lock.withLock {
             if (running) return
             surfaceWidth = width.coerceAtLeast(1)
             surfaceHeight = height.coerceAtLeast(1)
@@ -84,49 +87,49 @@ class WallpaperGLRenderer(
     }
 
     fun resize(width: Int, height: Int) {
-        synchronized(lock) {
+        lock.withLock {
             surfaceWidth = width.coerceAtLeast(1)
             surfaceHeight = height.coerceAtLeast(1)
             renderRequested = true
-            lock.notifyAll()
+            wakeCondition.signalAll()
         }
     }
 
     fun setVideoSize(width: Int, height: Int) {
-        synchronized(lock) {
+        lock.withLock {
             videoWidth = width.coerceAtLeast(0)
             videoHeight = height.coerceAtLeast(0)
             renderRequested = true
-            lock.notifyAll()
+            wakeCondition.signalAll()
         }
     }
 
     fun setVideoMode(enabled: Boolean) {
-        synchronized(lock) {
+        lock.withLock {
             isVideoMode = enabled
             if (!enabled) {
                 frameAvailable = false
                 reloadStaticRequested = true
             }
             renderRequested = true
-            lock.notifyAll()
+            wakeCondition.signalAll()
         }
     }
 
     fun requestStaticRefresh() {
-        synchronized(lock) {
+        lock.withLock {
             reloadStaticRequested = true
             renderRequested = true
-            lock.notifyAll()
+            wakeCondition.signalAll()
         }
     }
 
     fun getVideoSurface(): Surface? = videoSurface
 
     fun stop() {
-        synchronized(lock) {
+        lock.withLock {
             running = false
-            lock.notifyAll()
+            wakeCondition.signalAll()
         }
         try {
             renderThread?.join(1500)
@@ -151,15 +154,15 @@ class WallpaperGLRenderer(
             var doReloadStatic = false
             var updateVideoTex = false
 
-            synchronized(lock) {
+            lock.withLock {
                 while (running && !renderRequested && !frameAvailable && !reloadStaticRequested) {
                     try {
-                        lock.wait()
+                        wakeCondition.await()
                     } catch (_: InterruptedException) {
                         break
                     }
                 }
-                if (!running) break
+                if (!running) return@withLock
 
                 doReloadStatic = reloadStaticRequested
                 reloadStaticRequested = false
@@ -174,6 +177,7 @@ class WallpaperGLRenderer(
                     doDraw = true
                 }
             }
+            if (!running) break
 
             if (doReloadStatic) {
                 loadStaticTextureIfNeeded()
@@ -256,10 +260,10 @@ class WallpaperGLRenderer(
         Matrix.setIdentityM(texMatrix, 0)
         val st = SurfaceTexture(videoTextureId)
         st.setOnFrameAvailableListener {
-            synchronized(lock) {
+            lock.withLock {
                 if (isVideoMode) {
                     frameAvailable = true
-                    lock.notifyAll()
+                    wakeCondition.signalAll()
                 }
             }
         }
