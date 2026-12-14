@@ -1,5 +1,4 @@
-# Touch Video Wallpaper
-
+# Touch Video Wallpapeps
 Minimal Android live wallpaper app:
 - Shows your existing/static wallpaper by default (zero video playback when idle).
 - **Two-finger tap** on your home screen to play your selected video.
