@@ -6,4 +6,4 @@ Minimal Android live wallpaper app:
 
 ## Build APK
 1. Open this folder in **Android Studio** and click **Run** (or **Build > Build Bundle(s) / APK(s) > Build APK(s)**), **OR**
-2. Push to GitHub and download `TouchVideoWallpaper-debug` from the **Actions** tab, then install the `.apk` on phone
+2. Push to GitHub and download `TouchVideoWallpaper-debug` from the **Actions** tab, then install the `.apk` on the phone
